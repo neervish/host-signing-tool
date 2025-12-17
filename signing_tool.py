@@ -1,7 +1,7 @@
 # Copyright (c) 2024 Qualcomm Innovation Center, Inc. All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause-Clear
 
-# K2L: Host Tool For Image Signing(efi.bin & dtb.bin).
+# K2L: Host Tool For Image Signing(efi.bin & dtb.bin/multi-dtb.vfat).
 # Author: quic_chishah@quicinc.com - Feb, 2024
 
 import os
@@ -57,6 +57,8 @@ signed_bin_directory = 'signed_binaries/'
 combined_dtb_directory = "unsigned_combined_dtb_bin/"
 local_efi_file_path  = unsigned_bin_directory + 'efi.bin'
 local_dtb_file_path  = unsigned_bin_directory + 'dtb.bin'
+local_multi_dtb_file_path = unsigned_bin_directory + 'multi-dtb.vfat'
+current_dtb_device_path = local_dtb_file_path
 keys_directory = 'keys/'
 dtb_files_directory = 'dtb_files/'
 tmp_keys_directory = 'temp_keys/'
@@ -122,13 +124,13 @@ def script_usage_msg():
     print("###################################################################")
     print("SCRIPT USAGE MESSAGE:")
     print("This script will help with TWO operations(Performs one operation at a time): 1. Sign EFI/DTB, 2. Combine DTB files")
-    print("Operation - 1. Sign EITHER bootaa64.efi, Linux EFI image, vmlinuz image from efi.bin OR dtb files from dtb.bin")
+    print("Operation - 1. Sign EITHER bootaa64.efi, Linux EFI image, vmlinuz image from efi.bin OR dtb files from dtb.bin/multi-dtb.vfat")
     print("1.1. To sign above images - this script will require 'keys' as well")
-    print("1.2. efi.bin/dtb.bin and 'keys' can be present at local machine or at some remote location")
+    print("1.2. efi.bin/dtb.bin/multi-dtb.vfat and 'keys' can be present at local machine or at some remote location")
     print("1.3. To use this script first choose where this files are present - i.e., Remote Path or Local path")
     print("1.4. This script only support copy files from remote linux machine. Copy from Windows machine is not yet supported")
-    print("1.5. After signing - this script will update loader.conf in efi.bin and copy 'AUTH' keys in efi.bin/dtb.bin")
-    print(f"1.6. At the end - the newly signed efi.bin/dtb.bin will be copied to {signed_bin_directory} directory")
+    print("1.5. After signing - this script will update loader.conf in efi.bin and copy 'AUTH' keys in efi.bin/dtb.bin/multi-dtb.vfat")
+    print(f"1.6. At the end - the newly signed efi.bin/dtb.bin/multi-dtb.vfat will be copied to {signed_bin_directory} directory")
     print("Operation - 2. Create combined-dtb.dtb from available *.dtb files")
     print("2.1. This script can create a new dtb.bin by combining all the dtb files into combined-dtb.dtb files")
     print("2.2. Same as Operation-1, dtb.bin & dtb files can be present locally or in a remote linux path and can be copied to local location")
@@ -147,7 +149,7 @@ def select_path_type():
     print("1. Use Local machine path")
     print("2. Use Remote machie path - THIS MUST BE A LINUX MACHINE PATH")
     print("\nHelp: For Option-1, Please copy below files in the same location as this script")
-    print(f"1. Create {unsigned_bin_directory} directory and copy efi.bin/dtb.bin to that directory")
+    print(f"1. Create {unsigned_bin_directory} directory and copy efi.bin/dtb.bin/multi-dtb.vfat to that directory")
     print(f"2. Create {keys_directory} directory and copy all required keys/cert/auth to that directory.")
     print("(e.g.- Required Keys/Cert/Auth files - db.key, db.crt, PK.auth, KEK.auth, db.auth)")
     print("###################################################################")
@@ -298,8 +300,9 @@ def check_if_necessary_files_available_for_signing():
             print(f"File {local_efi_file_path} does not exist - Exiting the tool!")
             return 1 #Failure
     elif image_type == SignImage.SIGN_DTB:
-        if not os.path.exists(local_dtb_file_path):
-            print(f"File {local_dtb_file_path} does not exist - Exiting the tool!")
+        # Accept either dtb.bin or multi-dtb.vfat
+        if (not os.path.exists(local_dtb_file_path)) and (not os.path.exists(local_multi_dtb_file_path)):
+            print(f"File {local_dtb_file_path} or {local_multi_dtb_file_path} does not exist - Exiting the tool!")
             return 1 #Failure
 
     if not os.path.isdir(keys_directory):
@@ -689,9 +692,13 @@ def copy_image():
                 raise Exception("This is not efi.bin file - Exiting the tool!")
             destination_file_path = local_efi_file_path
         elif image_type == SignImage.SIGN_DTB:
-            if not selected_bin_file == "dtb.bin":
-                raise Exception("This is not dtb.bin file - Exiting the tool!")
-            destination_file_path = local_dtb_file_path
+            # Accept either dtb.bin or multi-dtb.vfat
+            if selected_bin_file == "dtb.bin":
+                destination_file_path = local_dtb_file_path
+            elif selected_bin_file == "multi-dtb.vfat":
+                destination_file_path = local_multi_dtb_file_path
+            else:
+                raise Exception("This is not dtb.bin/multi-dtb.vfat file - Exiting the tool!")
         else:
             raise Exception("Wrong image type is selected - Exiting the tool!")
     elif operation == SelectOperation.OP_COMBINE_DTB:
@@ -841,6 +848,7 @@ def init_dtb_combine_process():
 
 def init_signing_process():
     print("\n########### Initializing signing process ###########\n")
+    global current_dtb_device_path
     #Step-1: Follow this if Remote path is selected to copy 'bin' and 'keys'
     if file_path_type == SelectPath.PATH_REMOTE:
         print("\nWe need to copy 'bin' and 'keys' from remote machine - Please provide required details")
@@ -859,7 +867,12 @@ def init_signing_process():
     if image_type == SignImage.SIGN_EFI:
         mount_unmount_device(local_efi_file_path, mount_directory, 'mount')
     elif image_type == SignImage.SIGN_DTB:
-        mount_unmount_device(local_dtb_file_path, mount_directory, 'mount')
+        # Decide which DTB to mount
+        if os.path.exists(local_multi_dtb_file_path):
+            current_dtb_device_path = local_multi_dtb_file_path
+        else:
+            current_dtb_device_path = local_dtb_file_path
+        mount_unmount_device(current_dtb_device_path, mount_directory, 'mount')
     else:
         raise Exception("Wrong image type is selected - Exiting the tool!")
 
@@ -902,7 +915,7 @@ def sign_dtb_files():
                 if status != 0:
                     print(f"Failed to change permission to 776 for {temp_local_dtb_file} - Exiting the tool!")
                     sys.exit(status)
-                if os.path.isfile(temp_local_dtb_file) and temp_local_dtb_file.endswith('.dtb'):
+                if os.path.isfile(temp_local_dtb_file) and (temp_local_dtb_file.endswith('.dtb') or temp_local_dtb_file.endswith('.img')):
                     print(f"Signing DTB: {temp_local_dtb_file}...")
                     file_name_partition = temp_local_dtb_file.split('.')
                     file_name_partition[1] = "sig"
@@ -921,7 +934,7 @@ def sign_dtb_files():
                         print(f"Failed to copy {out_dtb_file} to {unsigned_dtb_file_path} - Exiting the tool!")
                         sys.exit(status)
                 else:
-                    print(f"{temp_local_dtb_file} is not a DTB file - Deleting it")
+                    print(f"{temp_local_dtb_file} is not a DTB/img file - Deleting it")
                     dlt_temp_local_dtb_cmd = f"sudo rm -rf {temp_local_dtb_file}"
                     status = execute_command(dlt_temp_local_dtb_cmd)
                     if status != 0:
@@ -1014,7 +1027,8 @@ def signing_process_cleanup():
     if image_type == SignImage.SIGN_EFI:
         mount_unmount_device(local_efi_file_path, mount_directory, 'umount')
     elif image_type == SignImage.SIGN_DTB:
-        mount_unmount_device(local_dtb_file_path, mount_directory, 'umount')
+        # Unmount the same device which was mounted earlier
+        mount_unmount_device(current_dtb_device_path, mount_directory, 'umount')
     else:
         raise Exception("Wrong image type is selected - Exiting the tool!")
 
@@ -1027,14 +1041,15 @@ def signing_process_cleanup():
         print(f"Failed to delete {mount_directory} - Exiting the tool!")
         sys.exit(status)
 
-    #Step-3: Copy efi.bin/dtb.bin to signed_binaries directory
+    #Step-3: Copy efi.bin/dtb.bin/multi-dtb.vfat to signed_binaries directory
     print(f"Create {signed_bin_directory}...")
     create_new_directory(signed_bin_directory)
 
     if image_type == SignImage.SIGN_EFI:
         local_bin_file_path = local_efi_file_path
     elif image_type == SignImage.SIGN_DTB:
-        local_bin_file_path = local_dtb_file_path
+        # Copy back whichever DTB file we processed (dtb.bin or multi-dtb.vfat)
+        local_bin_file_path = current_dtb_device_path
     else:
         raise Exception("Wrong image type is selected - Exiting the tool!")
 
@@ -1052,10 +1067,10 @@ def signing_process_cleanup():
     # status = execute_command(dlt_unsigned_bin_cmd)
     #DON'T EXIT IF FAILED - AS OUR WORK IS SUCCESSFULLY DONE IN PREVIOUS STEP
     if status != 0:
-        print(f"Failed to delete {unsigned_bin_directory}. But {signed_bin_directory} has updated efi.bin/dtb.bin, please use it.")
+        print(f"Failed to delete {unsigned_bin_directory}. But {signed_bin_directory} has updated efi.bin/dtb.bin/multi-dtb.vfat, please use it.")
     status = delete_directory(keys_directory)
     if status != 0:
-        print(f"Failed to delete {keys_directory}. But {signed_bin_directory} has updated efi.bin/dtb.bin, please use it.")
+        print(f"Failed to delete {keys_directory}. But {signed_bin_directory} has updated efi.bin/dtb.bin/multi-dtb.vfat, please use it.")
 
 #TODO - Before exiting in below function - make sure to do cleanup in local folder
 def sign_efi_image():
@@ -1179,22 +1194,9 @@ def sign_efi_image():
     #Step-4: Copy all auth files to efimountedbin/loader/keys/authkeys/
     copy_auth_files_to_bin()
 
-    #Step-5: Update loader.conf file
-    cp_loader_conf_cmd = f"sudo cp {loader_conf_path} {temp_loader_conf_path}"
-    print(f"Copy old {loader_conf_path} to {temp_loader_conf_path} using command: {cp_loader_conf_cmd}...")
-    status = execute_command(cp_loader_conf_cmd)
-    if status != 0:
-        print(f"Failed to copy {loader_conf_path} to {temp_loader_conf_path} - Exiting the tool!")
-        sys.exit(status)
 
-    print(f"Changing permission to 776 for {temp_loader_conf_path}...")
-    change_permission_cmd = f"sudo chmod 776 {temp_loader_conf_path}"
-    status = execute_command(change_permission_cmd)
-    if status != 0:
-        print(f"Failed to change permission to 776 for {temp_loader_conf_path} - Exiting the tool!")
-        sys.exit(status)
-
-    print("\n###################################################################")
+    # Step-5: Update/Create loader.conf file
+    print("\n############################################################")
     if config_status == 0 and config_common_loader_conf_timeout:
         #Read from config if available
         loader_conf_timeout = config_common_loader_conf_timeout
@@ -1204,9 +1206,33 @@ def sign_efi_image():
         loader_conf_timeout = input("Enter loader.conf timeout(in secs): ")
     print("###################################################################\n")
 
-    update_conf_file(temp_loader_conf_path, 'timeout', loader_conf_timeout)
+    # Ensure the unsigned_binaries/ dir exists for temp file
+    os.makedirs(unsigned_bin_directory, exist_ok=True)
 
-    copy_tmp_loader_conf_cmd = f'sudo cp {temp_loader_conf_path} {loader_conf_path}'
+    if os.path.exists(loader_conf_path):
+        # Existing loader.conf: copy → modify → copy back
+        cp_loader_conf_cmd = f"sudo cp {loader_conf_path} {temp_loader_conf_path}"
+        print(f"Copy old {loader_conf_path} to {temp_loader_conf_path} using command: {cp_loader_conf_cmd}...")
+        status = execute_command(cp_loader_conf_cmd)
+        if status != 0:
+            print(f"Failed to copy {loader_conf_path} to {temp_loader_conf_path} - Exiting the tool!")
+            sys.exit(status)
+
+        print(f"Changing permission to 776 for {temp_loader_conf_path}...")
+        change_permission_cmd = f"sudo chmod 776 {temp_loader_conf_path}"
+        status = execute_command(change_permission_cmd)
+        if status != 0:
+            print(f"Failed to change permission to 776 for {temp_loader_conf_path} - Exiting the tool!")
+            sys.exit(status)
+
+        update_conf_file(temp_loader_conf_path, 'timeout', loader_conf_timeout)
+    else:
+        # No loader.conf present: create a new one with timeout only
+        print(f"No existing {loader_conf_path}. Creating a fresh loader.conf with timeout={loader_conf_timeout}...")
+        with open(temp_loader_conf_path, 'w') as f:
+            f.write(f"timeout {loader_conf_timeout}\n")
+
+    copy_tmp_loader_conf_cmd = f"sudo cp {temp_loader_conf_path} {loader_conf_path}"
     print(f"Copy {temp_loader_conf_path} to {loader_conf_path} using command: {copy_tmp_loader_conf_cmd}...")
     status = execute_command(copy_tmp_loader_conf_cmd)
     if status != 0:

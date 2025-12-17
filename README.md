@@ -21,6 +21,8 @@ EFI & DTB image in two separate operations.
 This script shall be invoked after the completion of the build process to sign
 the compiled unsigned EFI & DTB images.
 
+Here DTB images can be dtb.bin or multi-dtb.vfat
+
 2 Overview of the Host Signing Tool
 ---------------------------------
 
@@ -77,7 +79,7 @@ variables.
     1. combine with dtb from old dtb.bin or 2. Just combine set of dtb files.
     This option is needed if operation==combine_dtb)
 
--   ***file\_path = local or remote*** (local = keys & efi.bin/dtb.bin
+-   ***file\_path = local or remote*** (local = keys & efi.bin/dtb.bin/multi-dtb.vfat
     are present on the same path as the script. Remote = copy
     efi.bin/dtb.bin and keys from remote Linux machine to current path)
 
@@ -106,12 +108,14 @@ variables.
 
 - If user selects ***operation==sign_image*** then User should select which image is to be signed using -\> ***image\_type*** variable. Choose either ***efi*** or ***dtb***.
 
+- Choose image_type as efi for efi.bin or image_type as dtb for dtb.bin/multi-dtb.vfat
+
 -  User should select the location where the unsigned EFI/DTB image and
     keys-certificates are stored using ***file\_path*** variable.
 
     - If user choses ***local*** in the configuration file, then user will have to manually copy the EFI/DTB image and keys-certificate file in the local working directory
 
-        - Create ***"unsigned_binaries"*** directory on the same path as the script and copy efi.bin/dtb.bin image under that directory
+        - Create ***"unsigned_binaries"*** directory on the same path as the script and copy efi.bin/dtb.bin/multi-dtb.vfat image under that directory
         - Create ***"keys"*** directory on the same path as the script and copy below files in that directory
             - db.auth, db.crt, db.key, KEK.auth, PK.auth
 
@@ -141,7 +145,7 @@ variables.
 
 ### 3.3 How to run the Host Signing Tool
 
-1.  User should invoke the host tool after the code build process is completed and newly compiled unsigned efi.bin and dtb.bin images are available
+1.  User should invoke the host tool after the code build process is completed and newly compiled unsigned efi.bin and dtb.bin/multi-dtb.vfat images are available
 
 2.  Store the Host Signing Tool files in a Host Linux machine before starting the operation. ***"signing\_tool.py"*** and ***config.ini*** files make the Host Signing Tool. Both files should be in the same working directory.
 
@@ -151,9 +155,9 @@ variables.
 
 5.  Host Signing Tool will show all the user selection and operational commands on the screen while it is trying to sign the image. If something goes wrong - the tool will throw appropriate error on the command line
 
-6.  At the end of signing process, Once the Host tool completes its process - it will store the newly signed ***efi.bin/dtb.bin*** image in a new directory called -\> ***signed\_binaries***. This will be created by the tool on the same working directory. Other directories which may be created by user during configuration will be deleted by the Host Signing Tool at the end of the signing process.
+6.  At the end of signing process, Once the Host tool completes its process - it will store the newly signed ***efi.bin/dtb.bin/multi-dtb.vfat*** image in a new directory called -\> ***signed\_binaries***. This will be created by the tool on the same working directory. Other directories which may be created by user during configuration will be deleted by the Host Signing Tool at the end of the signing process.
 
-7.  Please note that this process should be followed two times to sign ***efi.bin*** and ***dtb.bin*** separately. After each process, please delete **"signed\_binaries"** directly after copying signed image before starting new operation.
+7.  Please note that this process should be followed two times to sign ***efi.bin*** and ***dtb.bin/multi-dtb.vfat*** separately. After each process, please delete **"signed\_binaries"** directly after copying signed image before starting new operation.
 
 8.  At the end of combining dtb process - newly created ***dtb.bin** will be available under ***unsigned\_combined\_dtb\_bin*** directory
 
@@ -167,7 +171,7 @@ process.
 
 ##### 3.4.1.1 Host Signing Tool Workflow
 
--   Host tool shall require the path of ***efi.bin & dtb.bin***(absolute
+-   Host tool shall require the path of ***efi.bin & dtb.bin/multi-dtb.vfat***(absolute
     path or network path)
 
     -   ***efi.bin*** contains ***Linux_Image.efi***(Linux Kernel image)
@@ -178,13 +182,15 @@ process.
 
     -   ***dtb.bin*** contains ***combined-dtb.dtb***
 
+    -   ***multi-dtb.vfat*** contains ***qclinux_fit.img***
+
 -   Host tool shall require the path
     of ***certificate*** and ***key***(absolute path or network path) -
     which would be used to sign the images
 
 -   Host tool can sign ***efi.bin***  with/without OSTree support as mentioned below
 
--   Host tool shall first mount the ***efi.bin/dtb.bin*** on FAT
+-   Host tool shall first mount the ***efi.bin/dtb.bin/multi-dtb.vfat*** on FAT
     partition - which would provide below directory structure - and
     follow their separate signing process
 
@@ -225,10 +231,13 @@ process.
 ***dtb.bin***
 > └── combined-dtb.dtb
 >
+***multi-dtb.vfat***
+>  └── qclinux_fit.img
+>
 
 -   After signing the images, host tool shall copy AUTH files
     under ***/loader/keys/authkeys*** directory structure for
-    both ***efi.bin*** & ***dtb.bin***. AUTH files MUST be maintained by
+    both ***efi.bin*** & ***dtb.bin/multi-dtb.vfat***. AUTH files MUST be maintained by
     user with keys & certificates and should be available for signing
     process
 
@@ -236,7 +245,7 @@ process.
     configuration. This wait-time stops the kernel loading and allows
     user to review & select systemdboot menu options. This
     ***loader.conf*** file shall only be available in
-    updated ***efi.bin*** file. For ***dtb.bin*** file this process
+    updated ***efi.bin*** file. For ***dtb.bin/multi-dtb.vfat*** file this process
     shall not be followed
 
     -   Host tool shall configure ***/loader/loader.conf***
@@ -248,12 +257,12 @@ process.
         -   x = timeout in seconds
 
 -   After completion of image signing - host tool shall unmount
-    the ***efi.bin/dtb.bin*** from FAT partition and store the
-    signed ***efi.bin/dtb.bin*** on host machine on the similar path as
+    the ***efi.bin/dtb.bin/multi-dtb.vfat*** from FAT partition and store the
+    signed ***efi.bin/dtb.bin/multi-dtb.vfat*** on host machine on the similar path as
     Host tool under the ***signed\_binaries*** directory
 
 -   Below is the directory structure for
-    signed ***efi.bin*** & ***dtb.bin***
+    signed ***efi.bin*** & ***dtb.bin/multi-dtb.vfat***
 
 ***efi.bin*** without OSTree support
 > ├── EFI
@@ -326,6 +335,23 @@ process.
 >
 > │   │    │    └──  PK.auth
 
+***multi-dtb.vfat***
+> ├── loader
+>
+> │   ├── keys
+>
+> │   │   ├──  authkeys
+>
+> │   │    │    └──  db.auth
+>
+> │   │    │    └──  KEK.auth
+>
+> │   │    │    └──  PK.auth
+>
+> ├── qclinux_fit.img
+>
+> ├── qclinux_fit.sig
+
 ##### 3.4.1.2 Efi.bin signing process
 
 -   Host tool shall use ***sbsign*** utility to
@@ -346,10 +372,10 @@ process.
 
     -   *sbsign \--key **dsk1.key** \--cert **dsk1.crt** vmlinuz-x.y.z vmlinuz-x.y.z*
 
-##### 3.4.1.3 dtb.bin signing process
+##### 3.4.1.3 dtb.bin/multi-dtb.vfat signing process
 
 
--   Host tool requires the path of the ***dtb.bin*** file
+-   Host tool requires the path of the ***dtb.bin/multi-dtb.vfat*** file
 
 -   The host tool requires the path of ***key*** and ***certificate***
     (absolute path or network path) to sign the images.
@@ -366,10 +392,10 @@ process.
 
 -   Example:
 
-    -   *openssl cms -sign -inkey dsk1.key -signer dsk1.crt -binary -in < foo.dtb file > --out < foo.sig file > -outform DER*
+    -   *openssl cms -sign -inkey dsk1.key -signer dsk1.crt -binary -in < foo.dtb or foo.img file > --out < foo.sig file > -outform DER*
 
 -   This command adds signature for dtb file in separate file (i.e.,
-    foo.sig) and does not disturb original file(i.e., foo.dtb
+    foo.sig) and does not disturb original file(i.e., foo.dtb or foo.img
     file). Hence, the host tool must keep both the files where the
     **\*.sign** file will be used during verification of UEFI secure
     boot process
